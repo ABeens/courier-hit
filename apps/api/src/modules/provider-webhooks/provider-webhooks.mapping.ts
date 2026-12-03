@@ -63,36 +63,16 @@ function positive(v: unknown): number | null {
   return n !== null && n > 0 ? n : null;
 }
 
-/**
- * DONDE VIENE EL SUBCASILLERO (duda D1 del plan). Helga se comprometio a agregar
- * el campo pero no dijo su nombre. Se prueban estas rutas en orden; cuando Helga
- * lo confirme, se deja solo la buena.
- */
-const SUB_LOCKER_PATHS: ReadonlyArray<readonly string[]> = [
-  ['shipper', 'sub_casillero'],
-  ['shipper', 'subcasillero'],
-  ['shipper', 'sub_code'],
-  ['sub_casillero'],
-  ['subcasillero'],
-];
-
-function pick(root: Json, path: readonly string[]): unknown {
-  let cur: unknown = root;
-  for (const key of path) {
-    const o = obj(cur);
-    if (!o) return undefined;
-    cur = o[key];
-  }
-  return cur;
-}
-
 /** Lo que la plataforma usa de una creacion de paquete. */
 export interface WebhookPackage {
   /** HAWB (`code`). */
   hawb: string;
-  /** Casillero que informa Helga (`shipper.code`). Solo se compara, no decide. */
+  /**
+   * Casillero (cuenta Miami) del paquete (`shipper.code`). Decide la cuenta: la
+   * especificacion pide un token por AMBIENTE, no por cuenta.
+   */
   shipperCode: string | null;
-  /** Subcasillero del cliente, cuando Helga lo mande. */
+  /** Subcasillero del destinatario (`consignee.code`, especificacion §5.2). */
   subLocker: string | null;
   /** Tracking de la transportadora (`package_notes`). */
   carrierTracking: string | null;
@@ -117,19 +97,14 @@ export interface WebhookPackage {
  */
 export function readPackage(body: Json): WebhookPackage {
   const shipper = obj(body.shipper);
+  const consignee = obj(body.consignee);
   const commodities = Array.isArray(body.commodities) ? body.commodities : [];
   const first = obj(commodities[0]) ?? {};
-
-  let subLocker: string | null = null;
-  for (const path of SUB_LOCKER_PATHS) {
-    subLocker = text(pick(body, path));
-    if (subLocker) break;
-  }
 
   return {
     hawb: text(body.code)!,
     shipperCode: text(shipper?.code),
-    subLocker,
+    subLocker: text(consignee?.code),
     carrierTracking: text(first.package_notes),
     description: text(first.description),
     weightKg: positive(first.weight_kg_received),

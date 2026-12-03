@@ -242,11 +242,8 @@ export const providerWebhooksService = {
 
   async processPackage(session: Session, row: ProviderWebhookEventRow): Promise<Outcome> {
     const pkg = readPackage(row.payload as Record<string, unknown>);
-    const notes: string[] = [];
-    if (pkg.shipperCode && pkg.shipperCode.toUpperCase() !== row.accountCode.toUpperCase()) {
-      notes.push(`shipper.code ${pkg.shipperCode} distinto de la cuenta de la llave ${row.accountCode}`);
-    }
-    const suffix = notes.length ? ` (${notes.join('; ')})` : '';
+    // Sin `shipper.code` (obligatorio en la especificacion) queda la cuenta de la llave.
+    const suffix = pkg.shipperCode ? '' : ` (sin shipper.code; se usó la cuenta de la llave ${row.accountCode})`;
 
     try {
       return await this.matchOrCreate(session, row, pkg, suffix);
@@ -374,7 +371,9 @@ export const providerWebhooksService = {
     trackingTaken: boolean,
     suffix: string,
   ): Promise<Outcome> {
-    const owner = await this.ownerFor(row.accountCode, pkg.subLocker);
+    // La cuenta es la del paquete (`shipper.code`), no la de la llave: la
+    // especificacion v1.0 pide UN token por ambiente para todos los casilleros.
+    const owner = await this.ownerFor(pkg.shipperCode ?? row.accountCode, pkg.subLocker);
     // Sin tracking de transportadora (o ocupado por otro paquete), la llave de
     // cruce es el HAWB: misma regla que el descubrimiento.
     const tracking = !trackingTaken && pkg.carrierTracking ? pkg.carrierTracking : pkg.hawb;

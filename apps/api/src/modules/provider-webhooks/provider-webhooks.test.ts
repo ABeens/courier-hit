@@ -18,7 +18,7 @@ const PACKAGE_EXAMPLE = {
   code: 'LMX000123456',
   operation_datetime: '2026-11-04 10:15:30',
   shipper: { code: 'SJO604541', company_name: 'Juan', contact_name: 'Juan', address: null, email: null },
-  consignee: { company_name: 'María', contact_name: 'María' },
+  consignee: { code: 'SJO604541-01', company_name: 'María', contact_name: 'María' },
   commodities: [
     {
       description: 'Ropa y accesorios',
@@ -40,7 +40,7 @@ test('creación: toma kg, cm, tracking y valor declarado del ejemplo', () => {
   assert.deepEqual(readPackage(PACKAGE_EXAMPLE), {
     hawb: 'LMX000123456',
     shipperCode: 'SJO604541',
-    subLocker: null,
+    subLocker: 'SJO604541-01',
     carrierTracking: '1Z999AA10123456784',
     description: 'Ropa y accesorios',
     weightKg: 2.04,
@@ -54,11 +54,12 @@ test('creación: toma kg, cm, tracking y valor declarado del ejemplo', () => {
 test('creación: nulos y ceros no son medidas; package_notes vacío no es tracking', () => {
   const pkg = readPackage({
     code: ' LMX1 ',
-    shipper: { code: 'SJO008835', sub_casillero: 'SJO608001' },
+    shipper: { code: 'SJO008835' },
+    consignee: { code: ' SJO008835S033 ' },
     commodities: [{ length_received: '0.00', weight_kg_received: null, package_notes: '  ', declared_value: null }],
   });
   assert.equal(pkg.hawb, 'LMX1');
-  assert.equal(pkg.subLocker, 'SJO608001');
+  assert.equal(pkg.subLocker, 'SJO008835S033');
   assert.equal(pkg.carrierTracking, null);
   assert.equal(pkg.lengthCm, null);
   assert.equal(pkg.weightKg, null);
