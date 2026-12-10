@@ -26,6 +26,7 @@ import { dashboardRoutes } from './modules/dashboard/dashboard.routes';
 import { publicApiRoutes } from './modules/public-api/public.routes';
 import { settingsRoutes } from './modules/settings/settings.routes';
 import { providerWebhooksRoutes } from './modules/provider-webhooks/provider-webhooks.routes';
+import { providerWebhooksAdminRoutes } from './modules/provider-webhooks/provider-webhooks.admin.routes';
 
 const app = createApp();
 app.route('/api/auth', authRoutes);
@@ -46,6 +47,7 @@ app.route('/api/dashboard', dashboardRoutes);
 app.route('/api/settings', settingsRoutes);
 app.route('/api/api-keys', apiKeysRoutes);
 app.route('/api/audit', auditRoutes);
+app.route('/api/provider-webhooks', providerWebhooksAdminRoutes);
 
 /**
  * Avisos de Helga (docs/webhooks-helga-plan.html). Ruta propia porque la llama

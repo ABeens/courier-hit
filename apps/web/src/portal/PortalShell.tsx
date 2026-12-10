@@ -31,6 +31,7 @@ import { ReceptionScreen } from './screens/ReceptionScreen';
 import { ControlRoomScreen } from './screens/ControlRoomScreen';
 import { ApiKeysScreen } from './screens/ApiKeysScreen';
 import { AuditScreen } from './screens/AuditScreen';
+import { ProviderWebhooksScreen } from './screens/ProviderWebhooksScreen';
 import { LockerScreen } from './screens/LockerScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 
@@ -136,6 +137,8 @@ const STAFF_NAV: NavEntry[] = [
       // principal, y aqui se administran las cuentas dedicadas de los clientes
       // consolidados.
       { resource: Resource.ProviderAccounts, label: 'Cuentas de Miami' },
+      // Tercera cara del enlace con Miami: lo que Helga nos avisa por su cuenta.
+      { resource: Resource.ProviderWebhooks, label: 'Avisos de Helga' },
       { resource: Resource.Settings, label: 'Configuración' },
       { resource: Resource.Audit, label: 'Auditoría' },
     ],
@@ -536,6 +539,8 @@ export function PortalShell({ me, onLoggedOut }: { me: Me; onLoggedOut: () => vo
             <ApiKeysScreen />
           ) : current === Resource.Audit ? (
             <AuditScreen />
+          ) : current === Resource.ProviderWebhooks ? (
+            <ProviderWebhooksScreen />
           ) : (
             <div className="stub">
               <div className="big">{currentLabel}</div>
@@ -680,6 +685,8 @@ function NavIcon({ resource }: { resource: Resource }) {
     [Resource.ControlRoom]: <path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v3M12 19h.01" />,
     // Escudo con check: el registro de lo que se corrigio y por que.
     [Resource.Audit]: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4" />,
+    // Antena: lo que llega solo desde el operador, sin que lo pidamos.
+    [Resource.ProviderWebhooks]: <path d="M4.9 19.1a10 10 0 010-14.2M7.8 16.2a6 6 0 010-8.4M16.2 7.8a6 6 0 010 8.4M19.1 4.9a10 10 0 010 14.2M12 14a2 2 0 100-4 2 2 0 000 4z" />,
   };
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

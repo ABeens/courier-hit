@@ -136,16 +136,58 @@ export const providerSyncRepo = {
    */
   async activeTrackings(trackings: string[]): Promise<Set<string>> {
     if (trackings.length === 0) return new Set();
+    /**
+     * La comparacion ignora mayusculas y el Set vuelve EN MAYUSCULAS: quien
+     * pregunta tiene que normalizar igual (`toUpperCase()`). Helga a veces lista
+     * el mismo tracking en otra caja (`E16644D...` y `e16644d...`), y con la
+     * comparacion exacta cada variante daba de alta un tramite duplicado.
+     * El `upper()` no aprovecha `shipments_active_tracking`; con un listado de
+     * unas decenas de filas por corrida, la consulta sigue siendo liviana.
+     */
+    const upper = [...new Set(trackings.map((t) => t.toUpperCase()))];
     const rows = await db
       .select({ tracking: shipments.tracking })
       .from(shipments)
       .where(
         and(
-          inArray(shipments.tracking, trackings),
+          inArray(sql`upper(${shipments.tracking})`, upper),
           sql`${shipments.state} <> 'entregado'`,
           isNull(shipments.discardedAt),
         ),
       );
-    return new Set(rows.map((r) => r.tracking));
+    return new Set(rows.map((r) => r.tracking.toUpperCase()));
+  },
+
+  /**
+   * Tramites ACTIVOS por HAWB, para un lote. La clave del Map es el HAWB EN
+   * MAYUSCULAS. Lo usa el descubrimiento para no dar de alta otra vez un paquete
+   * que ya entro por el aviso (webhook) de Helga: el aviso suele llegar sin
+   * `package_notes`, asi que ese tramite nace con el HAWB como tracking y el
+   * cruce por tracking no lo ve. Se apoya en `shipments_hawb_upper_idx`.
+   */
+  async activeByHawbs(
+    hawbs: string[],
+  ): Promise<Map<string, Array<{ id: string; code: string; tracking: string; hawb: string }>>> {
+    const result = new Map<string, Array<{ id: string; code: string; tracking: string; hawb: string }>>();
+    const upper = [...new Set(hawbs.map((h) => h.trim().toUpperCase()).filter(Boolean))];
+    if (upper.length === 0) return result;
+    const rows = await db
+      .select({ id: shipments.id, code: shipments.code, tracking: shipments.tracking, hawb: shipments.hawb })
+      .from(shipments)
+      .where(
+        and(
+          inArray(sql`upper(${shipments.hawb})`, upper),
+          sql`${shipments.state} <> 'entregado'`,
+          isNull(shipments.discardedAt),
+        ),
+      );
+    for (const row of rows) {
+      if (!row.hawb) continue;
+      const key = row.hawb.toUpperCase();
+      const list = result.get(key) ?? [];
+      list.push({ id: row.id, code: row.code, tracking: row.tracking, hawb: row.hawb });
+      result.set(key, list);
+    }
+    return result;
   },
 };

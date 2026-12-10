@@ -33,6 +33,7 @@ export const RESOURCE_SLUGS: Record<Resource, string> = {
   [Resource.Users]: 'usuarios',
   [Resource.Announcements]: 'anuncios',
   [Resource.Audit]: 'auditoria',
+  [Resource.ProviderWebhooks]: 'avisos-helga',
 };
 
 const SLUG_TO_RESOURCE: Record<string, Resource> = Object.fromEntries(
