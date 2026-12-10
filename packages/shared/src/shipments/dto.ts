@@ -129,8 +129,7 @@ export function formatDua(input: string): string {
  */
 export const weightKgSchema = z
   .number({ invalid_type_error: 'El peso debe ser un número.' })
-  .positive('El peso debe ser mayor que cero.')
-  .max(10_000, 'El peso es demasiado grande.');
+  .positive('El peso debe ser mayor que cero.');
 
 const storeSchema = z.enum(STORES, {
   errorMap: () => ({ message: 'Elige una tienda de la lista.' }),
