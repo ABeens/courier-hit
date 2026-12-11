@@ -521,6 +521,19 @@ export function displayedWeightKg(weightKg: number | null, kind: ClientRateKind 
   return kind == null ? weightKg : billableWeightKg(weightKg, kind);
 }
 
+/** Libras por kilogramo (factor exacto redondeado a 5 decimales). */
+export const LB_PER_KG = 2.20462;
+
+/**
+ * Equivalente en libras de un peso en kg, a 1 decimal. SOLO de referencia para
+ * mostrar: el cobro va siempre en kg. Se deriva del kg que se muestra (no del
+ * `weight_received` en libras de Helga) para que las dos cifras siempre cuadren,
+ * incluido el redondeo de la tarifa Estandar (2 kg => 4.4 lb).
+ */
+export function kgToLb(weightKg: number): number {
+  return Math.round(weightKg * LB_PER_KG * 10) / 10;
+}
+
 /**
  * `displayedWeightKg` segun el tipo de tramite. El redondeo de la tarifa del
  * casillero es regla del flete de Paqueteria: en Transporte y Agenciamiento el

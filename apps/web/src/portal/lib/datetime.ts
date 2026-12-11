@@ -26,6 +26,22 @@ export function formatDateTime(iso: string): string {
 }
 
 /**
+ * Instante ISO (UTC) -> fecha y hora CON SEGUNDOS en la hora local. Para trazas
+ * donde varios eventos caen en el mismo minuto (los avisos de Helga: la creacion
+ * y su primer tracking llegan con segundos de diferencia).
+ */
+export function formatDateTimeSeconds(iso: string): string {
+  return new Date(iso).toLocaleString('es-CR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+/**
  * Instante ISO (UTC) -> sello de la linea de tiempo: `25 may 2026 · 08:00`.
  *
  * Formato distinto al de `formatDateTime` a proposito. Ahi la fecha se lee de una

@@ -73,6 +73,7 @@ import { isProviderRateLimited } from '../../core/errors';
 import { clientsRepo } from '../clients/clients.repo';
 import { providerAccountsRepo } from '../provider-accounts/provider-accounts.repo';
 import { providerAccountsService } from '../provider-accounts/provider-accounts.service';
+import { trackingToAdopt, type HawbMatch } from './provider-discovery.match';
 import { providerSyncRepo } from './provider-sync.repo';
 import { toNumber } from './provider-sync.service';
 import { shipmentsRepo } from './shipments.repo';
@@ -97,7 +98,10 @@ export interface DiscoveryReport {
   fetched: number;
   /** Tramites nuevos creados. */
   created: number;
-  /** Filas descartadas porque su tracking ya tiene un tramite activo. */
+  /**
+   * Filas descartadas porque ya tenemos el paquete: su tracking (sin importar
+   * mayusculas) o su HAWB ya tienen un tramite activo.
+   */
   known: number;
   /**
    * Tramites nuevos creados SIN DUEÑO, porque la fila no se pudo atribuir a
@@ -362,13 +366,27 @@ export const providerDiscoveryService = {
       : [];
     const clientByHelgaId = new Map(owners.map((o) => [o.helgaClientId, o]));
 
+    // En MAYUSCULAS: Helga no siempre lista el mismo tracking en la misma caja.
     const knownTrackings = await providerSyncRepo.activeTrackings([
       ...new Set(candidates.map((c) => c.tracking)),
     ]);
 
+    /**
+     * Cruce por HAWB, ADEMAS del tracking. El aviso (webhook) de creacion de
+     * Helga suele llegar sin `package_notes`, asi que el tramite nace con el HAWB
+     * como tracking provisional; minutos despues esta misma fila trae el tracking
+     * de la tienda, que no coincide con nada. Sin este cruce se daba de alta un
+     * segundo tramite del mismo paquete.
+     */
+    const byHawb = await providerSyncRepo.activeByHawbs(
+      candidates.map((c) => c.row.hawb ?? '').filter((h) => h.trim() !== ''),
+    );
+
     // Helga puede repetir un tracking dentro del mismo listado; sin esto, la
     // segunda fila chocaria contra el indice unico que la primera acaba de ocupar.
+    // Ambos en mayusculas.
     const seen = new Set<string>();
+    const seenHawb = new Set<string>();
 
     for (const { row, tracking, helgaClientId } of candidates) {
       /**
@@ -381,13 +399,25 @@ export const providerDiscoveryService = {
         ? { id: target.consolidatedClientId, code: target.code ?? '' }
         : clientByHelgaId.get(String(helgaClientId));
 
+      // Ya lo tenemos por HAWB (tipicamente, entro por el webhook). Si ese
+      // tramite tiene el HAWB como tracking provisional, se le pone el real.
+      const hawbKey = row.hawb?.trim().toUpperCase() || null;
+      const sameHawb = hawbKey ? byHawb.get(hawbKey) : undefined;
+      if (sameHawb && sameHawb.length > 0) {
+        report.known += 1;
+        if (sameHawb.length === 1) await this.adoptTracking(sameHawb[0]!, row, knownTrackings);
+        continue;
+      }
+
       // Ya lo tenemos: entro por el flujo 1, por una corrida anterior, o esta
       // repetido dentro de este mismo listado.
-      if (knownTrackings.has(tracking) || seen.has(tracking)) {
+      const trackingKey = tracking.toUpperCase();
+      if (knownTrackings.has(trackingKey) || seen.has(trackingKey) || (hawbKey && seenHawb.has(hawbKey))) {
         report.known += 1;
         continue;
       }
-      seen.add(tracking);
+      seen.add(trackingKey);
+      if (hawbKey) seenHawb.add(hawbKey);
 
       /**
        * EL DUEÑO DESCONOCIDO YA NO DESCARTA LA FILA. El paquete esta en la bodega
@@ -428,6 +458,27 @@ export const providerDiscoveryService = {
 
     await this.markImport(target, null);
     return report;
+  },
+
+  /**
+   * Le pone el tracking real de la tienda a un tramite que ya existe por HAWB y
+   * que tenia el HAWB como tracking provisional (ver `trackingToAdopt`).
+   *
+   * NUNCA lanza: es una mejora del dato, y fallar aqui no puede costar el resto
+   * del listado. Si otro proceso ocupo ese tracking en el camino, se deja como
+   * estaba.
+   */
+  async adoptTracking(existing: HawbMatch, row: HelgaAvailablePackage, knownTrackings: Set<string>): Promise<void> {
+    const real = trackingToAdopt(existing, row.tracking, knownTrackings);
+    if (!real) return;
+    try {
+      await shipmentsRepo.update(existing.id, { tracking: real });
+      knownTrackings.add(real.toUpperCase());
+      console.info(`[helga] ${existing.code}: tracking provisional ${existing.tracking} reemplazado por ${real}.`);
+    } catch (err) {
+      if (isUniqueViolation(err)) return;
+      console.error(`[helga] no se pudo poner el tracking ${real} a ${existing.code}:`, err);
+    }
   },
 
   /**

@@ -31,6 +31,7 @@ import { ReceptionScreen } from './screens/ReceptionScreen';
 import { ControlRoomScreen } from './screens/ControlRoomScreen';
 import { ApiKeysScreen } from './screens/ApiKeysScreen';
 import { AuditScreen } from './screens/AuditScreen';
+import { ProviderWebhooksScreen } from './screens/ProviderWebhooksScreen';
 import { LockerScreen } from './screens/LockerScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 
@@ -141,6 +142,19 @@ const STAFF_NAV: NavEntry[] = [
     ],
   },
 ];
+
+/**
+ * Pantallas que existen pero NO salen en el menu: se entra solo con la URL
+ * directa. El permiso sigue mandando (`allowed`): un rol sin el permiso cae en
+ * la pantalla por defecto igual que con cualquier otro slug ajeno. Aqui va solo
+ * su titulo, que en las demas sale del menu.
+ *
+ * - Avisos de Helga (/app/avisos-helga): herramienta de diagnostico del enlace
+ *   con Miami, no algo que se consulte a diario.
+ */
+const UNLISTED_LABELS: Partial<Record<Resource, string>> = {
+  [Resource.ProviderWebhooks]: 'Avisos de Helga',
+};
 
 /** Id de la seccion a la que pertenece una pantalla (null si es item de raiz). */
 function sectionIdFor(entries: NavEntry[], resource: Resource): SectionId | null {
@@ -330,7 +344,9 @@ export function PortalShell({ me, onLoggedOut }: { me: Me; onLoggedOut: () => vo
 
   const roleLabel = ROLE_LABELS[me.role];
   const currentLabel =
-    navEntries.flatMap(entryItems).find((i) => i.resource === current)?.label ?? 'Portal';
+    navEntries.flatMap(entryItems).find((i) => i.resource === current)?.label ??
+    UNLISTED_LABELS[current] ??
+    'Portal';
 
   async function logout() {
     try {
@@ -536,6 +552,8 @@ export function PortalShell({ me, onLoggedOut }: { me: Me; onLoggedOut: () => vo
             <ApiKeysScreen />
           ) : current === Resource.Audit ? (
             <AuditScreen />
+          ) : current === Resource.ProviderWebhooks ? (
+            <ProviderWebhooksScreen />
           ) : (
             <div className="stub">
               <div className="big">{currentLabel}</div>

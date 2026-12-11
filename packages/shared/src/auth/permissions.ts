@@ -85,6 +85,11 @@ export enum Resource {
    * correcciones se hacen en su pantalla, aqui solo se revisan.
    */
   Audit = 'audit',
+  /**
+   * Bitacora de los avisos (webhooks) de Helga: cada aviso recibido, su cuerpo
+   * original y lo que la plataforma hizo con el. Solo lectura.
+   */
+  ProviderWebhooks = 'provider_webhooks',
 }
 
 /** Verbo de la accion sobre el recurso. */
@@ -398,6 +403,11 @@ export enum Permission {
    * se les cargo un paquete por error (lo que el titular tampoco ve).
    */
   AuditRead = 'audit.read',
+  /**
+   * Ver la bitacora de avisos de Helga. Solo admin: los cuerpos traen datos del
+   * proveedor (destinatarios, valores declarados) de todas las cuentas.
+   */
+  ProviderWebhooksRead = 'provider_webhooks.read',
 }
 
 export interface PermissionDef {
@@ -472,6 +482,7 @@ export const PERMISSION_DEFS: Record<Permission, PermissionDef> = {
   [Permission.UsersManage]: { resource: Resource.Users, action: Action.Manage, scope: Scope.All },
   [Permission.AnnouncementsManage]: { resource: Resource.Announcements, action: Action.Manage, scope: Scope.All },
   [Permission.AuditRead]: { resource: Resource.Audit, action: Action.Read, scope: Scope.All },
+  [Permission.ProviderWebhooksRead]: { resource: Resource.ProviderWebhooks, action: Action.Read, scope: Scope.All },
 };
 
 /** Permisos de staff que hereda `admin` (acceso total). */
@@ -523,6 +534,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   Permission.UsersManage,
   Permission.AnnouncementsManage,
   Permission.AuditRead,
+  Permission.ProviderWebhooksRead,
 ];
 
 /** Relacion Role -> Permission[]. Matriz literal de docs/roles.md §2. */

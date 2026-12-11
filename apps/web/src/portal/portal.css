@@ -1295,6 +1295,11 @@ select.input { cursor: pointer; padding-right: 30px; }
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px;
 }
 .card-item-field dd.empty-val { color: var(--faint); font-weight: 400; }
+/* Libras de referencia junto al kg: secundarias, en la misma linea. */
+.weight-lb {
+  color: var(--faint); font-size: 11.5px; font-weight: 500;
+  margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--line);
+}
 
 /* Acciones sobre un abono (aprobar, rechazar) dentro de su ficha.
    NO reutiliza `.modal-foot`: esa es la barra inferior del MODAL —borde

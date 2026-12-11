@@ -49,6 +49,7 @@ import { IconButton, IconLink } from '../components/IconButton';
 import { CardsSkeleton, EmptyList, ListBody } from '../components/ListLoading';
 import { Pagination } from '../components/Pagination';
 import { PayFlag, awaitingValidation } from '../components/PayFlag';
+import { WeightValue } from '../components/WeightValue';
 import { API_BASE, api } from '../lib/api';
 import { usePagedList } from '../lib/usePagedList';
 import { formatDate, formatDayInput, startOfLocalDayUtc, startOfNextLocalDayUtc } from '../lib/datetime';
@@ -169,6 +170,14 @@ function cneeField(row: ShipmentDto): CardField {
   return { label: 'CNEE', value: row.cnee };
 }
 
+/**
+ * Peso de la ficha: el que se factura, no el de bascula (es el que cuadra con el
+ * flete), con su equivalente en libras de referencia al lado.
+ */
+function weightField(row: ShipmentDto): CardField {
+  return { label: 'Peso', value: row.billableWeightKg != null ? <WeightValue kg={row.billableWeightKg} /> : null };
+}
+
 function guideFields(row: ShipmentDto): CardField[] {
   return usesPackageFields(row.shipmentType)
     ? [trackingField(row), hawbField(row), cneeField(row), ...originField(row)]
@@ -236,7 +245,7 @@ function sectionsFor(row: ShipmentDto, view: ShipmentView, amounts: BillingAmoun
         fields: [
           ...guideFields(row),
           // El peso que se factura, no el de bascula: es el que cuadra con el flete.
-          { label: 'Peso', value: row.billableWeightKg != null ? `${row.billableWeightKg} kg` : null },
+          weightField(row),
         ],
       },
       { title: 'Detalle', fields: [{ label: 'Notas', value: row.notes }, { label: 'Contenido', value: row.content }] },
@@ -266,7 +275,7 @@ function sectionsFor(row: ShipmentDto, view: ShipmentView, amounts: BillingAmoun
       {
         title: 'Paquete',
         fields: [
-          { label: 'Peso', value: row.billableWeightKg != null ? `${row.billableWeightKg} kg` : null },
+          weightField(row),
           { label: 'Contenido', value: row.content },
         ],
       },
