@@ -94,7 +94,9 @@ export function registerJobs(scheduler: Scheduler): void {
           `[scheduler] provider-sync: revisados=${r.checked} avanzados=${r.advanced} ` +
             `incidencias=${r.incidents.length} desconocidos=${r.unknownStates.length} ` +
             `casillero_no_coincide=${r.lockerMismatches.length} ` +
-            `otro_paquete=${r.trackingMismatches.length}`,
+            `otro_paquete=${r.trackingMismatches.length} ` +
+            `tracking_adoptado=${r.trackingsAdopted} ` +
+            `tracking_duplicado=${r.provisionalTrackingTaken.length}`,
         );
       },
     });

@@ -51,8 +51,16 @@ import {
 } from '../../integrations/helga/helga.client';
 import type { ImportableAccount } from '../provider-accounts/provider-accounts.service';
 import { providerAccountsService } from '../provider-accounts/provider-accounts.service';
+import { trackingToAdopt } from './provider-discovery.match';
 import { providerSyncRepo } from './provider-sync.repo';
 import { shipmentsRepo } from './shipments.repo';
+
+const PG_UNIQUE_VIOLATION = '23505';
+
+/** True si el error es el choque contra `shipments_active_tracking`. */
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === PG_UNIQUE_VIOLATION;
+}
 
 /**
  * Ultimo estado que la sincronizacion puede alcanzar. Coincide con el final del
@@ -171,6 +179,15 @@ export interface SyncReport {
   unknownAccounts: string[];
   /** Consultas que devolvieron OTRO paquete (ver `isSamePackage`): se ignoran. */
   trackingMismatches: string[];
+  /** Tramites a los que se les cambio el tracking provisional (= HAWB) por el real. */
+  trackingsAdopted: number;
+  /**
+   * Tramites con tracking provisional cuyo tracking real YA lo tiene otro tramite
+   * activo. Casi siempre es la prealerta del dueño: el mismo paquete dos veces,
+   * uno sin dueño en la Sala de Control y otro esperando en Prealertado. No se
+   * resuelve solo; lo tiene que unir una persona.
+   */
+  provisionalTrackingTaken: string[];
 }
 
 export const providerSyncService = {
@@ -191,6 +208,8 @@ export const providerSyncService = {
       lockerMismatches: [],
       unknownAccounts: [],
       trackingMismatches: [],
+      trackingsAdopted: 0,
+      provisionalTrackingTaken: [],
     };
 
     if (!isHelgaEnabled()) {
@@ -301,6 +320,9 @@ export const providerSyncService = {
       if (Object.keys(patch).length > 0) {
         await shipmentsRepo.update(shipment.id, patch);
       }
+      // El tracking va aparte: su escritura puede chocar con el indice unico, y
+      // ese choque no puede costarle al tramite el peso o las notas de arriba.
+      await this.adoptProvisionalTracking(shipment, pkg, report);
 
       const mapping = mapProviderState(rawState, this.currentAltState(rawState, pkg));
       if (mapping.kind === 'unknown') {
@@ -337,6 +359,55 @@ export const providerSyncService = {
     }
 
     return report;
+  },
+
+  /**
+   * Le pone el tracking de la tienda a un tramite que nacio con el HAWB como
+   * tracking PROVISIONAL.
+   *
+   * Caso: el aviso (webhook) de creacion llega sin `package_notes` y el tramite
+   * nace con el HAWB como tracking. El descubrimiento (op. E) ya lo corrige si
+   * lista el paquete con su tracking, pero no siempre lo lista (la cuenta no se
+   * importa, o la fila sale del listado antes de la corrida). La op. B pregunta
+   * por el HAWB y devuelve `tracking`: si ahi viene la guia real, se adopta con
+   * las mismas reglas (`trackingToAdopt`).
+   *
+   * Importa sobre todo para el paquete SIN DUEÑO: con el HAWB como tracking, la
+   * prealerta que hace despues el dueño con su guia no choca con el y no recibe
+   * el aviso de "ya esta en bodega, escribenos"; queda el paquete dos veces.
+   *
+   * Si el tracking real ya lo tiene otro tramite activo, NO se toca nada y se
+   * reporta (`provisionalTrackingTaken`): es justo ese duplicado, y unirlo es una
+   * decision de una persona.
+   *
+   * NUNCA lanza: es una mejora del dato y no puede costar el resto de la pasada.
+   */
+  async adoptProvisionalTracking(
+    shipment: { id: string; code: string; tracking: string; hawb: string | null },
+    pkg: Pick<HelgaPackageStatus, 'tracking'>,
+    report: SyncReport,
+  ): Promise<void> {
+    if (!shipment.hawb) return;
+    const existing = { id: shipment.id, code: shipment.code, tracking: shipment.tracking, hawb: shipment.hawb };
+    const real = trackingToAdopt(existing, pkg.tracking, new Set());
+    if (!real) return;
+
+    const taken = () => {
+      const detail = `${shipment.code} (HAWB ${shipment.hawb}): el tracking ${real} ya lo tiene otro trámite activo`;
+      report.provisionalTrackingTaken.push(detail);
+      console.warn(`[helga] posible duplicado -> ${detail}.`);
+    };
+
+    try {
+      if ((await providerSyncRepo.activeTrackings([real])).has(real.toUpperCase())) return taken();
+      await shipmentsRepo.update(shipment.id, { tracking: real });
+      report.trackingsAdopted += 1;
+      console.info(`[helga] ${shipment.code}: tracking provisional ${shipment.tracking} reemplazado por ${real}.`);
+    } catch (err) {
+      // Otro proceso lo ocupo entre la consulta y la escritura.
+      if (isUniqueViolation(err)) return taken();
+      console.error(`[helga] no se pudo poner el tracking ${real} a ${shipment.code}:`, err);
+    }
   },
 
   /**

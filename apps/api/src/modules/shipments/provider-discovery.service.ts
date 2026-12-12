@@ -470,7 +470,18 @@ export const providerDiscoveryService = {
    */
   async adoptTracking(existing: HawbMatch, row: HelgaAvailablePackage, knownTrackings: Set<string>): Promise<void> {
     const real = trackingToAdopt(existing, row.tracking, knownTrackings);
-    if (!real) return;
+    if (!real) {
+      // Provisional, y su guia real ya la tiene otro tramite activo: casi siempre
+      // la prealerta del dueño. El mismo paquete dos veces; se avisa para unirlo.
+      const blocked = trackingToAdopt(existing, row.tracking, new Set());
+      if (blocked) {
+        console.warn(
+          `[helga] posible duplicado -> ${existing.code} (HAWB ${existing.hawb}): ` +
+            `el tracking ${blocked} ya lo tiene otro trámite activo.`,
+        );
+      }
+      return;
+    }
     try {
       await shipmentsRepo.update(existing.id, { tracking: real });
       knownTrackings.add(real.toUpperCase());

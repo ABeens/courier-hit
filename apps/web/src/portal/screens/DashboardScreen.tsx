@@ -27,6 +27,7 @@ import {
   STATE_LABELS,
   State,
   flowForType,
+  knownTracking,
 } from '@courier/shared';
 import type { ShipmentType } from '@courier/shared';
 import { ApiError, api } from '../lib/api';
@@ -449,7 +450,7 @@ export function DashboardScreen({ allowed, onNavigate }: Props) {
                         <td className="mono">{row.hawb ?? '—'}</td>
                         <td>{SHIPMENT_TYPE_LABELS[row.shipmentType]}</td>
                         <td>{row.clientName}</td>
-                        <td className="mono">{row.tracking}</td>
+                        <td className="mono">{knownTracking(row) ?? '—'}</td>
                         <td>
                           <span className={`spill is-toned tone-${STATE_TONE[row.state]}`}>
                             <span className="dot" />

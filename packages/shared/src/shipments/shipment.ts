@@ -323,9 +323,20 @@ export function isDiscarded(shipment: Pick<ShipmentDto, 'discardedAt'>): boolean
  * sin guia SIEMBRA el consecutivo como tracking: es unico por construccion y no
  * se puede confundir con la guia de una tienda. Aqui se deshace esa siembra para
  * que la pantalla muestre el hueco en vez de un numero que nadie puede rastrear.
+ *
+ * La otra siembra es el HAWB: el aviso (webhook) de creacion de Helga y el
+ * descubrimiento (op. E) dan de alta con el HAWB como tracking PROVISIONAL cuando
+ * el proveedor no trae la guia de la tienda (ver `trackingToAdopt` en la API, que
+ * la reemplaza si despues aparece). Mostrarlo en "Tracking" repetiria el HAWB
+ * como si fuera la guia de la tienda, asi que tambien se muestra el hueco.
  */
-export function knownTracking(shipment: Pick<ShipmentDto, 'code' | 'tracking'>): string | null {
-  return shipment.tracking === shipment.code ? null : shipment.tracking;
+export function knownTracking(
+  shipment: Pick<ShipmentDto, 'code' | 'tracking'> & { hawb?: string | null },
+): string | null {
+  const tracking = shipment.tracking.trim().toUpperCase();
+  if (tracking === shipment.code.toUpperCase()) return null;
+  if (shipment.hawb && tracking === shipment.hawb.trim().toUpperCase()) return null;
+  return shipment.tracking;
 }
 
 /**

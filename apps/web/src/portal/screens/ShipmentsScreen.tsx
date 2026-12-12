@@ -39,6 +39,7 @@ import {
   isCollectible,
   isPayable,
   formatMoney,
+  knownTracking,
   statesOf,
   usesPackageFields,
 } from '@courier/shared';
@@ -117,7 +118,8 @@ interface CardSection {
 function trackingField(row: ShipmentDto): CardField {
   return {
     label: usesPackageFields(row.shipmentType) ? 'Tracking' : 'Tracking (AWB/BL)',
-    value: row.tracking,
+    // Sin la siembra (consecutivo o HAWB provisional): eso no es la guia de la tienda.
+    value: knownTracking(row),
     mono: true,
   };
 }
