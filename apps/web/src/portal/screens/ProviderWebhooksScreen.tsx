@@ -9,9 +9,12 @@
  */
 import { useState } from 'react';
 import {
+  WEBHOOK_EXPORT_LABELS,
+  WEBHOOK_EXPORT_MAX_ROWS,
   WEBHOOK_KIND_LABELS,
   WEBHOOK_MAX_ATTEMPTS,
   WEBHOOK_STATUS_LABELS,
+  WebhookExportReport,
   WebhookKind,
   WebhookStatus,
 } from '@courier/shared';
@@ -27,7 +30,7 @@ import type { FilterChip } from '../components/FilterBar';
 import { EmptyList, ListBody, TableSkeleton } from '../components/ListLoading';
 import { ModalOverlay } from '../components/ModalOverlay';
 import { Pagination } from '../components/Pagination';
-import { ApiError, api } from '../lib/api';
+import { API_BASE, ApiError, api } from '../lib/api';
 import { formatDayInput, formatDateTimeSeconds, startOfLocalDayUtc, startOfNextLocalDayUtc } from '../lib/datetime';
 import { showToast } from '../lib/toast';
 import { usePagedList } from '../lib/usePagedList';
@@ -67,6 +70,20 @@ function StatusPill({ status }: { status: WebhookStatus }) {
   );
 }
 
+/**
+ * Cuenta Miami: el nombre (a nombre de quien esta) y debajo el casillero. Si la
+ * cuenta no es ninguna de las nuestras no hay nombre y queda solo el codigo.
+ */
+function AccountCell({ account, name }: { account: string; name: string | null }) {
+  if (!name) return <span className="mono">{account}</span>;
+  return (
+    <>
+      {name}
+      <div className="cell-sub mono">{account}</div>
+    </>
+  );
+}
+
 function hoursSince(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / 3_600_000;
 }
@@ -79,6 +96,7 @@ export function ProviderWebhooksScreen() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const list = usePagedList<WebhookEventDto, { summary: WebhookEventsSummary }>(
     '/provider-webhooks/events',
@@ -103,12 +121,41 @@ export function ProviderWebhooksScreen() {
   ];
   const filtered = Boolean(kind || status || account.trim() || from || to || q.trim());
 
+  /**
+   * La descarga es una navegacion normal y no un `fetch`: el navegador tiene que
+   * recibir el `content-disposition` para guardar el archivo, y la cookie de
+   * sesion viaja igual por ser el mismo origen de la API. Lleva los mismos
+   * filtros que la lista: lo que se ve es lo que se exporta.
+   */
+  function downloadExport(report: WebhookExportReport) {
+    const params = new URLSearchParams({ report });
+    if (q.trim()) params.set('q', q.trim());
+    if (kind) params.set('kind', kind);
+    if (status) params.set('status', status);
+    if (account.trim()) params.set('account', account.trim());
+    if (from) params.set('from', startOfLocalDayUtc(from));
+    if (to) params.set('to', startOfNextLocalDayUtc(to));
+    window.open(`${API_BASE}/api/provider-webhooks/events/export.xlsx?${params.toString()}`, '_blank');
+    setExporting(false);
+  }
+
   return (
     <div className="fadeIn">
       <div className="head-row">
         <div>
           <div className="title">Avisos de Helga</div>
           {list.data && <div className="count">{list.total.toLocaleString('es-CR')} avisos</div>}
+        </div>
+        <div className="actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={!list.data || list.total === 0}
+            title="Bajar en Excel un resumen por fecha o el detalle por fecha y cuenta, con los filtros aplicados"
+            onClick={() => setExporting(true)}
+          >
+            Exportar
+          </button>
         </div>
       </div>
 
@@ -223,7 +270,7 @@ export function ProviderWebhooksScreen() {
                     {WEBHOOK_KIND_LABELS[row.kind]}
                     {row.providerState && <div className="cell-sub">{row.providerState}</div>}
                   </td>
-                  <td className="mono">{row.account}</td>
+                  <td><AccountCell account={row.account} name={row.accountName} /></td>
                   <td className="mono">{row.hawb}</td>
                   <td style={{ minWidth: 280 }}>
                     <StatusPill status={row.status} />
@@ -263,11 +310,96 @@ export function ProviderWebhooksScreen() {
         {filtered ? 'No hay avisos con ese filtro.' : 'Todavía no ha llegado ningún aviso de Helga.'}
       </EmptyList>
 
+      {exporting && (
+        <ExportModal
+          total={list.total}
+          chips={chips.map((c) => c.label).concat(q.trim() ? [`Búsqueda: ${q.trim()}`] : [])}
+          onExport={downloadExport}
+          onClose={() => setExporting(false)}
+        />
+      )}
+
       {openId && <WebhookEventModal id={openId} onClose={() => setOpenId(null)} onTrace={(hawb) => {
         setOpenId(null);
         setQ(hawb);
       }} />}
     </div>
+  );
+}
+
+/** Qué trae cada Excel, para elegir sin tener que abrirlos. */
+const EXPORT_DESCRIPTIONS: Record<WebhookExportReport, string> = {
+  [WebhookExportReport.Summary]:
+    'Cada día con sus cuentas debajo (avisos, último aviso, fallidos, pendientes y demás resultados), y una hoja con el total por cuenta como la tabla de esta pantalla.',
+  [WebhookExportReport.Detail]:
+    'Un renglón por aviso, ordenado por fecha, cuenta y hora: tipo, HAWB, estado en Helga, resultado, trámite y su estado.',
+};
+
+/** Elegir qué Excel bajar: resumen por fecha o detalle. Usa los filtros de la pantalla. */
+function ExportModal({
+  total,
+  chips,
+  onExport,
+  onClose,
+}: {
+  total: number;
+  chips: string[];
+  onExport: (report: WebhookExportReport) => void;
+  onClose: () => void;
+}) {
+  const tooMany = total > WEBHOOK_EXPORT_MAX_ROWS;
+  return (
+    <ModalOverlay onClose={onClose}>
+      <div className="modal fadeUp" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>Exportar avisos</h3>
+          <p>
+            {total.toLocaleString('es-CR')} avisos
+            {chips.length > 0 ? ` con el filtro: ${chips.join(' · ')}` : ', sin filtros (toda la bitácora)'}
+          </p>
+        </div>
+        <div className="modal-body" style={{ display: 'grid', gap: 12 }}>
+          {Object.values(WebhookExportReport).map((report) => {
+            const blocked = report === WebhookExportReport.Detail && tooMany;
+            return (
+              <div
+                key={report}
+                style={{
+                  display: 'flex',
+                  gap: 12,
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: 12,
+                  border: '1px solid var(--line)',
+                  borderRadius: 'var(--r-xs)',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600 }}>{WEBHOOK_EXPORT_LABELS[report]}</div>
+                  <div className="cell-sub">{EXPORT_DESCRIPTIONS[report]}</div>
+                  {blocked && (
+                    <div className="cell-sub" style={{ color: 'var(--danger)' }}>
+                      Pasa de {WEBHOOK_EXPORT_MAX_ROWS.toLocaleString('es-CR')} avisos. Acota el rango de fechas.
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={blocked}
+                  onClick={() => onExport(report)}
+                >
+                  Excel
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
+        </div>
+      </div>
+    </ModalOverlay>
   );
 }
 
@@ -308,7 +440,7 @@ function AccountsSummary({
                   style={{ cursor: 'pointer', fontWeight: isSelected ? 600 : undefined }}
                   title={isSelected ? 'Quitar filtro' : 'Ver solo los avisos de esta cuenta'}
                 >
-                  <td className="mono">{a.account}</td>
+                  <td><AccountCell account={a.account} name={a.accountName} /></td>
                   <td>{a.total.toLocaleString('es-CR')}</td>
                   <td>
                     {formatDateTimeSeconds(a.lastReceivedAt)}
@@ -404,7 +536,7 @@ function WebhookEventModal({
                     <tr><th style={{ width: 170 }}>Resultado</th><td><StatusPill status={event.status} /></td></tr>
                     <tr><th>Qué pasó</th><td style={{ whiteSpace: 'pre-wrap' }}>{event.result ?? <span className="muted">Todavía no se procesa.</span>}</td></tr>
                     {event.providerState && <tr><th>Estado en Helga</th><td>{event.providerState}</td></tr>}
-                    <tr><th>Cuenta</th><td className="mono">{event.account}{event.keyAccount !== event.account && <span className="cell-sub"> (llave {event.keyAccount})</span>}</td></tr>
+                    <tr><th>Cuenta</th><td>{event.accountName && <>{event.accountName} · </>}<span className="mono">{event.account}</span>{event.keyAccount !== event.account && <span className="cell-sub"> (llave {event.keyAccount})</span>}</td></tr>
                     <tr><th>HAWB</th><td className="mono">{event.hawb}</td></tr>
                     <tr><th>{event.kind === WebhookKind.Tracking ? 'evento_id' : 'code'}</th><td className="mono">{event.externalId}</td></tr>
                     <tr><th>Procesado</th><td>{event.processedAt ? formatDateTimeSeconds(event.processedAt) : <span className="muted">-</span>}</td></tr>

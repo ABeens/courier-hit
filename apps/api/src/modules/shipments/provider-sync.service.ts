@@ -31,6 +31,7 @@
  * tambien se puede disparar a mano desde `POST /shipments/sync-provider`.
  */
 import {
+  CORRECTION_NOTE_PREFIX,
   Flow,
   ShipmentType,
   State,
@@ -188,6 +189,11 @@ export interface SyncReport {
    * resuelve solo; lo tiene que unir una persona.
    */
   provisionalTrackingTaken: string[];
+  /**
+   * Copias descartadas por ser el mismo paquete que una prealerta con dueño (ver
+   * `discardProvisionalDuplicate`). Formato `COPIA -> PREALERTA`.
+   */
+  duplicatesDiscarded: string[];
 }
 
 export const providerSyncService = {
@@ -210,6 +216,7 @@ export const providerSyncService = {
       trackingMismatches: [],
       trackingsAdopted: 0,
       provisionalTrackingTaken: [],
+      duplicatesDiscarded: [],
     };
 
     if (!isHelgaEnabled()) {
@@ -322,7 +329,9 @@ export const providerSyncService = {
       }
       // El tracking va aparte: su escritura puede chocar con el indice unico, y
       // ese choque no puede costarle al tramite el peso o las notas de arriba.
-      await this.adoptProvisionalTracking(shipment, pkg, report);
+      // Si resulta ser la copia sin dueño de una prealerta, aqui se descarta y no
+      // hay nada mas que hacer con ella en esta pasada.
+      if (await this.adoptProvisionalTracking(session, shipment, pkg, report)) continue;
 
       const mapping = mapProviderState(rawState, this.currentAltState(rawState, pkg));
       if (mapping.kind === 'unknown') {
@@ -376,30 +385,36 @@ export const providerSyncService = {
    * prealerta que hace despues el dueño con su guia no choca con el y no recibe
    * el aviso de "ya esta en bodega, escribenos"; queda el paquete dos veces.
    *
-   * Si el tracking real ya lo tiene otro tramite activo, NO se toca nada y se
-   * reporta (`provisionalTrackingTaken`): es justo ese duplicado, y unirlo es una
-   * decision de una persona.
+   * Si el tracking real ya lo tiene otro tramite activo, es justo ese
+   * duplicado: se intenta unir (`discardProvisionalDuplicate`) y, si no se dan
+   * todas las señales para hacerlo solo, se reporta (`provisionalTrackingTaken`)
+   * para que lo resuelva una persona.
+   *
+   * Devuelve `true` si el tramite se descarto como duplicado.
    *
    * NUNCA lanza: es una mejora del dato y no puede costar el resto de la pasada.
    */
   async adoptProvisionalTracking(
-    shipment: { id: string; code: string; tracking: string; hawb: string | null },
+    session: Session,
+    shipment: { id: string; code: string; clientId: string | null; state: State; tracking: string; hawb: string | null },
     pkg: Pick<HelgaPackageStatus, 'tracking'>,
     report: SyncReport,
-  ): Promise<void> {
-    if (!shipment.hawb) return;
+  ): Promise<boolean> {
+    if (!shipment.hawb) return false;
     const existing = { id: shipment.id, code: shipment.code, tracking: shipment.tracking, hawb: shipment.hawb };
     const real = trackingToAdopt(existing, pkg.tracking, new Set());
-    if (!real) return;
+    if (!real) return false;
 
-    const taken = () => {
+    const taken = async (): Promise<boolean> => {
+      if (await this.discardProvisionalDuplicate(session, shipment, real, report)) return true;
       const detail = `${shipment.code} (HAWB ${shipment.hawb}): el tracking ${real} ya lo tiene otro trámite activo`;
       report.provisionalTrackingTaken.push(detail);
       console.warn(`[helga] posible duplicado -> ${detail}.`);
+      return false;
     };
 
     try {
-      if ((await providerSyncRepo.activeTrackings([real])).has(real.toUpperCase())) return taken();
+      if ((await providerSyncRepo.activeTrackings([real])).has(real.toUpperCase())) return await taken();
       await shipmentsRepo.update(shipment.id, { tracking: real });
       report.trackingsAdopted += 1;
       console.info(`[helga] ${shipment.code}: tracking provisional ${shipment.tracking} reemplazado por ${real}.`);
@@ -407,6 +422,68 @@ export const providerSyncService = {
       // Otro proceso lo ocupo entre la consulta y la escritura.
       if (isUniqueViolation(err)) return taken();
       console.error(`[helga] no se pudo poner el tracking ${real} a ${shipment.code}:`, err);
+    }
+    return false;
+  },
+
+  /**
+   * Une el duplicado tipico: el MISMO paquete dos veces, una como prealerta del
+   * dueño y otra creada por el aviso de Helga con el LES como tracking
+   * provisional.
+   *
+   * Como nace: el cliente prealerta con su guia (sin LES, el paquete no ha
+   * llegado). Al llegar, el aviso de Helga trae el LES pero no la guia, asi que
+   * no hay con que cruzarlo y nace un tramite nuevo. En la cuenta principal
+   * suele nacer sin dueño; en una cuenta exclusiva nace con dueño, el cliente
+   * consolidado, que es el MISMO de la prealerta. Despues la op. B le pone ese
+   * LES a la prealerta, y aqui la op. B de la copia trae la guia real, que ya es
+   * de la prealerta.
+   *
+   * Se descarta la copia SOLO si se cumplen las tres señales a la vez:
+   *  1. La copia no tiene dueño, o tiene el MISMO dueño que la prealerta y
+   *     todavia no tiene trabajo encima (pagos, proforma, costos, entregas). Con
+   *     otro dueño, o con trabajo, decide una persona.
+   *  2. La guia real la tiene UN solo tramite activo, y ese si tiene dueño.
+   *  3. Ese tramite tiene el MISMO LES. Sin esto podria ser otro bulto de Helga
+   *     con la misma guia (envios de varias cajas); si la prealerta aun no tiene
+   *     LES, se espera: la op. B se lo pone y en la pasada siguiente se une.
+   *
+   * Se DESCARTA, no se borra: queda archivado con el motivo y se puede restaurar.
+   * NUNCA lanza.
+   */
+  async discardProvisionalDuplicate(
+    session: Session,
+    shipment: { id: string; code: string; clientId: string | null; state: State; hawb: string | null },
+    realTracking: string,
+    report: SyncReport,
+  ): Promise<boolean> {
+    if (!shipment.hawb) return false;
+    try {
+      const holders = await providerSyncRepo.activeByTracking(realTracking);
+      const [owner] = holders;
+      if (holders.length !== 1 || !owner || owner.id === shipment.id || !owner.clientId) return false;
+      if (owner.hawb?.trim().toUpperCase() !== shipment.hawb.trim().toUpperCase()) return false;
+      if (shipment.clientId !== null) {
+        if (shipment.clientId !== owner.clientId) return false;
+        if (await providerSyncRepo.hasWork(shipment.id)) return false;
+      }
+
+      const reason =
+        `Duplicado de ${owner.code}: el operador de Miami confirmó que el LES ${shipment.hawb} ` +
+        `es el paquete con tracking ${realTracking}, que ya está prealertado por su dueño.`;
+      await shipmentsRepo.setDiscarded(
+        shipment.id,
+        shipment.state,
+        session.userId,
+        reason,
+        `${CORRECTION_NOTE_PREFIX}paquete descartado. ${reason}`,
+      );
+      report.duplicatesDiscarded.push(`${shipment.code} -> ${owner.code}`);
+      console.info(`[helga] ${shipment.code} descartado: duplicado de ${owner.code} (LES ${shipment.hawb}).`);
+      return true;
+    } catch (err) {
+      console.error(`[helga] no se pudo descartar el duplicado ${shipment.code}:`, err);
+      return false;
     }
   },
 

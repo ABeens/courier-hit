@@ -3,12 +3,13 @@
  * Helga", solo admin). No escribe nada: la escritura es del receptor y del
  * procesador (`provider-webhooks.repo.ts`).
  */
-import { and, count, desc, eq, gte, ilike, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { toSlice } from '@courier/shared';
-import type { ListWebhookEventsQuery } from '@courier/shared';
+import { BUSINESS_TIME_ZONE, toSlice } from '@courier/shared';
+import type { ListWebhookEventsQuery, WebhookEventsFilter } from '@courier/shared';
 import { db } from '../../core/db';
 import { clients } from '../auth/auth.schema';
+import { providerAccounts } from '../provider-accounts/provider-accounts.schema';
 import { shipments } from '../shipments/shipments.schema';
 import { providerWebhookEvents as e } from './provider-webhooks.schema';
 
@@ -27,6 +28,14 @@ const accountExpr = sql<string>`coalesce(
 )`;
 
 const providerStateExpr = sql<string | null>`${e.payload}->'estado_de_guia'->>'descripcion'`;
+
+/**
+ * Dia de llegada en la hora del negocio (Costa Rica), como `YYYY-MM-DD`. Solo
+ * para agrupar la exportacion: el dato guardado sigue en UTC. La zona va como
+ * literal (es una constante nuestra) para que la expresion sea identica donde
+ * se repite.
+ */
+const localDayExpr = sql<string>`to_char(${e.receivedAt} at time zone ${sql.raw(`'${BUSINESS_TIME_ZONE}'`)}, 'YYYY-MM-DD')`;
 
 const columns = {
   id: e.id,
@@ -47,7 +56,7 @@ const columns = {
 };
 
 /** Condiciones de los filtros. `withStatus = false` para los contadores por resultado. */
-function buildConditions(query: ListWebhookEventsQuery, withStatus: boolean): SQL[] {
+function buildConditions(query: WebhookEventsFilter, withStatus: boolean): SQL[] {
   const conds: SQL[] = [];
   if (query.kind) conds.push(eq(e.kind, query.kind));
   if (withStatus && query.status) conds.push(eq(e.status, query.status));
@@ -122,6 +131,55 @@ export const providerWebhooksAdminRepo = {
       )
       .groupBy(sql`acc`)
       .orderBy(sql`acc`);
+  },
+
+  /**
+   * Avisos del filtro para el Excel de detalle, sin paginar: por dia local,
+   * cuenta y hora de llegada. Trae hasta `limit` filas (el servicio pide una
+   * de mas para saber si se paso del tope).
+   */
+  async exportRows(filter: WebhookEventsFilter, limit: number) {
+    return db
+      .select({ ...columns, day: localDayExpr, shipmentState: shipments.state })
+      .from(e)
+      .leftJoin(shipments, eq(e.shipmentId, shipments.id))
+      .leftJoin(clients, eq(shipments.clientId, clients.id))
+      .where(and(...buildConditions(filter, true)))
+      .orderBy(asc(localDayExpr), sql`upper(${accountExpr})`, asc(e.receivedAt), asc(e.id))
+      .limit(limit);
+  },
+
+  /** Conteos del filtro por dia local, cuenta, tipo y resultado (para el resumen). */
+  async dailyCounts(filter: WebhookEventsFilter) {
+    const t = db
+      .select({
+        day: localDayExpr.as('day'),
+        acc: sql<string>`${accountExpr}`.as('acc'),
+        kind: e.kind,
+        status: e.status,
+        receivedAt: e.receivedAt,
+      })
+      .from(e)
+      .leftJoin(shipments, eq(e.shipmentId, shipments.id))
+      .where(and(...buildConditions(filter, true)))
+      .as('t');
+    return db
+      .select({
+        day: t.day,
+        account: t.acc,
+        kind: t.kind,
+        status: t.status,
+        n: sql<number>`count(*)::int`,
+        lastReceivedAt: sql<Date | string>`max(${t.receivedAt})`,
+      })
+      .from(t)
+      .groupBy(t.day, t.acc, t.kind, t.status)
+      .orderBy(t.day, t.acc);
+  },
+
+  /** Codigo y nombre de las cuentas exclusivas (las de terceros); son un punado. */
+  async exclusiveAccountNames() {
+    return db.select({ code: providerAccounts.code, name: providerAccounts.name }).from(providerAccounts);
   },
 
   /** Un aviso con su cuerpo original. */

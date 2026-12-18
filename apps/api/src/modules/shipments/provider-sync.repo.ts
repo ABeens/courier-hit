@@ -159,6 +159,46 @@ export const providerSyncRepo = {
   },
 
   /**
+   * Tramites ACTIVOS con ese tracking, sin distinguir mayusculas. Hasta dos, para
+   * que quien llama distinga "uno" de "varios" en vez de quedarse con el primero.
+   * Lo usa la union de duplicados (`discardProvisionalDuplicate`): necesita saber
+   * de quien es y que HAWB tiene el tramite que ya ocupa la guia real.
+   */
+  async activeByTracking(
+    tracking: string,
+  ): Promise<Array<{ id: string; code: string; clientId: string | null; hawb: string | null }>> {
+    return db
+      .select({ id: shipments.id, code: shipments.code, clientId: shipments.clientId, hawb: shipments.hawb })
+      .from(shipments)
+      .where(
+        and(
+          sql`upper(${shipments.tracking}) = ${tracking.trim().toUpperCase()}`,
+          sql`${shipments.state} <> 'entregado'`,
+          isNull(shipments.discardedAt),
+        ),
+      )
+      .limit(2);
+  },
+
+  /**
+   * True si el tramite ya tiene trabajo encima: pagos, una proforma, costos o
+   * intentos de entrega. Un tramite asi no se descarta solo aunque sea un
+   * duplicado: moverle ese trabajo a la prealerta es decision de una persona.
+   * Mismo criterio que `infra/scripts/helga-limpiar-duplicados-hawb.ps1`.
+   */
+  async hasWork(id: string): Promise<boolean> {
+    const rows = (await db.execute(sql`
+      select (
+        exists (select 1 from payments where shipment_id = ${id})
+        or exists (select 1 from proforma_shipments where shipment_id = ${id})
+        or exists (select 1 from shipment_costs where shipment_id = ${id})
+        or exists (select 1 from delivery_attempts where shipment_id = ${id})
+      ) as work
+    `)) as Array<{ work: boolean }>;
+    return rows[0]?.work === true;
+  },
+
+  /**
    * Tramites ACTIVOS por HAWB, para un lote. La clave del Map es el HAWB EN
    * MAYUSCULAS. Lo usa el descubrimiento para no dar de alta otra vez un paquete
    * que ya entro por el aviso (webhook) de Helga: el aviso suele llegar sin

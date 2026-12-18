@@ -96,7 +96,8 @@ export function registerJobs(scheduler: Scheduler): void {
             `casillero_no_coincide=${r.lockerMismatches.length} ` +
             `otro_paquete=${r.trackingMismatches.length} ` +
             `tracking_adoptado=${r.trackingsAdopted} ` +
-            `tracking_duplicado=${r.provisionalTrackingTaken.length}`,
+            `tracking_duplicado=${r.provisionalTrackingTaken.length} ` +
+            `duplicados_descartados=${r.duplicatesDiscarded.length}`,
         );
       },
     });

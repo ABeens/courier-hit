@@ -1105,7 +1105,7 @@ export const shipmentsService = {
       throw ShipmentErrors.weightLockedAfterInvoice();
     }
 
-    if (patch.tracking !== undefined && patch.tracking !== current.tracking) {
+    if (patch.tracking !== undefined && patch.tracking.trim().toUpperCase() !== current.tracking.trim().toUpperCase()) {
       await assertTrackingFree(patch.tracking);
     }
 
@@ -1249,7 +1249,7 @@ export const shipmentsService = {
       throw ShipmentErrors.alreadyAssigned(current.clientCode ?? '');
     }
 
-    if (patch.tracking !== undefined && patch.tracking !== current.tracking) {
+    if (patch.tracking !== undefined && patch.tracking.trim().toUpperCase() !== current.tracking.trim().toUpperCase()) {
       await assertTrackingFree(patch.tracking);
     }
 

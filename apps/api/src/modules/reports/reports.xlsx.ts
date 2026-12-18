@@ -42,7 +42,7 @@ const wallClock = new Intl.DateTimeFormat('en-US', {
  * La hora local de Costa Rica de un instante, como `Date` "ingenua": exceljs
  * escribe la fecha en UTC, asi que se le entrega ya con la hora de pared.
  */
-function toLocalDate(iso: string, dateOnly = false): Date {
+export function toLocalDate(iso: string, dateOnly = false): Date {
   const parts = wallClock.formatToParts(new Date(iso));
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((p) => p.type === type)?.value ?? 0);

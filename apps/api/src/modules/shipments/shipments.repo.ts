@@ -276,6 +276,12 @@ export const shipmentsRepo = {
    * Tramite ACTIVO (no entregado ni descartado) con ese tracking, si existe.
    * Refleja el mismo criterio que el indice unico parcial: da un error claro
    * antes de chocar con la restriccion de la BD.
+   *
+   * SIN DISTINGUIR MAYUSCULAS, a diferencia del indice. El cliente escribe la
+   * guia como quiere y Helga la manda como la tiene: `CD7B32563315C792B` en la
+   * prealerta y `cd7b32563315c792b` en el aviso son el mismo paquete, y con la
+   * comparacion exacta el aviso no encontraba la prealerta y creaba otro
+   * tramite (caso real: LES48704172, 17/12/2026).
    */
   async findActiveByTracking(tracking: string) {
     const [row] = await db
@@ -286,7 +292,7 @@ export const shipmentsRepo = {
       .from(shipments)
       .where(
         and(
-          eq(shipments.tracking, tracking),
+          sql`upper(${shipments.tracking}) = ${tracking.trim().toUpperCase()}`,
           sql`${shipments.state} <> 'entregado'`,
           isNull(shipments.discardedAt),
         ),

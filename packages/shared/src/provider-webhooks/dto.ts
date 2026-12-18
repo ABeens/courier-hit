@@ -49,22 +49,49 @@ export const WEBHOOK_MAX_ATTEMPTS = 5;
 
 const instantSchema = z.string().datetime({ offset: true, message: 'Fecha inválida.' });
 
-/** Filtros del listado. Todos se aplican en SQL. */
-export const listWebhookEventsQuerySchema = z
-  .object({
-    /** Busca en el HAWB, el id del evento, el resultado y el consecutivo del tramite. */
-    q: z.string().trim().optional(),
-    kind: z.nativeEnum(WebhookKind).optional(),
-    status: z.nativeEnum(WebhookStatus).optional(),
-    /** Cuenta Miami del paquete (`SJO...`). */
-    account: z.string().trim().max(32).optional(),
-    /** Inicio del rango por hora de llegada, inclusive. */
-    from: instantSchema.optional(),
-    /** Fin del rango, exclusivo (la web manda el inicio del dia siguiente). */
-    to: instantSchema.optional(),
-  })
-  .merge(paginationQuerySchema);
+/** Filtros de la bitacora, comunes al listado y a la exportacion. Todos se aplican en SQL. */
+export const webhookEventsFilterSchema = z.object({
+  /** Busca en el HAWB, el id del evento, el resultado y el consecutivo del tramite. */
+  q: z.string().trim().optional(),
+  kind: z.nativeEnum(WebhookKind).optional(),
+  status: z.nativeEnum(WebhookStatus).optional(),
+  /** Cuenta Miami del paquete (`SJO...`). */
+  account: z.string().trim().max(32).optional(),
+  /** Inicio del rango por hora de llegada, inclusive. */
+  from: instantSchema.optional(),
+  /** Fin del rango, exclusivo (la web manda el inicio del dia siguiente). */
+  to: instantSchema.optional(),
+});
+export type WebhookEventsFilter = z.infer<typeof webhookEventsFilterSchema>;
+
+/** Filtros del listado (pagina a pagina). */
+export const listWebhookEventsQuerySchema = webhookEventsFilterSchema.merge(paginationQuerySchema);
 export type ListWebhookEventsQuery = z.infer<typeof listWebhookEventsQuerySchema>;
+
+/** Que Excel se baja desde la pantalla "Avisos de Helga". */
+export enum WebhookExportReport {
+  /** Conteos por dia (y por dia y cuenta): tipos de aviso y resultados. */
+  Summary = 'summary',
+  /** Un renglon por aviso, ordenado por dia, cuenta y hora. */
+  Detail = 'detail',
+}
+
+export const WEBHOOK_EXPORT_LABELS: Record<WebhookExportReport, string> = {
+  [WebhookExportReport.Summary]: 'Resumen por fecha',
+  [WebhookExportReport.Detail]: 'Detalle por fecha y cuenta',
+};
+
+/**
+ * Tope de renglones del detalle. Pasado este numero se pide acotar el filtro
+ * (por ejemplo, el rango de fechas) en vez de recortar en silencio.
+ */
+export const WEBHOOK_EXPORT_MAX_ROWS = 50_000;
+
+/** Exportacion a Excel: los mismos filtros del listado, sin paginar. */
+export const exportWebhookEventsQuerySchema = webhookEventsFilterSchema.extend({
+  report: z.nativeEnum(WebhookExportReport),
+});
+export type ExportWebhookEventsQuery = z.infer<typeof exportWebhookEventsQuerySchema>;
 
 /** Fila del listado. */
 export interface WebhookEventDto {
@@ -81,6 +108,12 @@ export interface WebhookEventDto {
    * cuenta de la llave con que entro.
    */
   account: string;
+  /**
+   * A nombre de quien esta la cuenta Miami ("ZUCA"): de la configuracion para
+   * la principal y de `provider_accounts` para las exclusivas. null si la
+   * cuenta no es ninguna de las nuestras.
+   */
+  accountName: string | null;
   /** Cuenta de la llave con que entro (hoy, una sola para todo el ambiente). */
   keyAccount: string;
   hawb: string;
@@ -107,6 +140,8 @@ export interface WebhookEventDetailDto extends WebhookEventDto {
 /** Resumen de una cuenta: para ver de un vistazo si a alguna dejaron de llegarle avisos. */
 export interface WebhookAccountSummary {
   account: string;
+  /** Nombre de la cuenta Miami; null si no es ninguna de las nuestras. */
+  accountName: string | null;
   total: number;
   failed: number;
   pending: number;
