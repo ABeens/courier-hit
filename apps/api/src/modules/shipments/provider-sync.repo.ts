@@ -89,6 +89,14 @@ export const providerSyncRepo = {
         and(
           sql`${shipments.shipmentType} in ${PACKAGE_TYPES}`,
           /**
+           * Un tramite DESCARTADO no se sincroniza. Esta archivado: no avanza, no
+           * se le refrescan datos y no se vuelve a evaluar como duplicado. Sin
+           * esto, cada pasada volvia a descartar las copias ya descartadas (una
+           * linea nueva en su historial cada vez) y avanzaba de estado las
+           * descartadas con dueño. Si alguien lo restaura, vuelve a la cola.
+           */
+          isNull(shipments.discardedAt),
+          /**
            * En Aduanas SIN HAWB tambien entra, solo para recoger el `Sello`: los
            * que llegaron alli antes de que la sincronizacion guardara el HAWB se
            * quedaban sin LES para siempre, porque al salir del tramo nadie volvia
